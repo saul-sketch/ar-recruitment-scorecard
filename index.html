@@ -261,6 +261,8 @@
       font-family: inherit;
       transition: all 0.15s;
     }
+    #decision-group .pill-btn { border: 1.5px solid var(--gray-300); border-radius: 10px; background: white; padding: 10px 8px; min-height: 48px; color: var(--gray-700); }
+    #decision-group .pill-btn.active { background: var(--primary); border-color: var(--primary); color: white; box-shadow: none; }
     .pill-btn.active {
       background: white;
       color: var(--primary);
@@ -728,6 +730,20 @@
           style="width:100%; padding:12px 14px; border:1.5px solid var(--gray-300); border-radius:10px; font-size:14px; font-family:inherit; resize:vertical; min-height:100px; line-height:1.5;"></textarea>
       </div>
 
+      <div class="breakdown-card">
+        <div class="breakdown-title">¿Qué decidiste? <span style="color:var(--accent); font-weight:700;">*</span></div>
+        <div id="decision-group" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button type="button" class="pill-btn" data-dec="empieza" onclick="setDecision('empieza')">Empieza tal día</button>
+          <button type="button" class="pill-btn" data-dec="sin_fecha" onclick="setDecision('sin_fecha')">Aprobado, falta la fecha</button>
+          <button type="button" class="pill-btn" data-dec="por_decidir" onclick="setDecision('por_decidir')">Por decidir</button>
+          <button type="button" class="pill-btn" data-dec="no" onclick="setDecision('no')">No se contrata</button>
+        </div>
+        <div id="start-date-box" style="display:none; margin-top:12px;">
+          <label class="field-label" for="start-date">Día en que empieza</label>
+          <input type="date" id="start-date" class="field-input" style="font-size:16px;">
+        </div>
+      </div>
+
       <div class="nav-row">
         <button class="btn btn-back" onclick="backToQuestions()">← Editar</button>
         <button class="btn btn-success" onclick="submitScorecard()" id="submit-btn">Enviar evaluación</button>
@@ -1063,7 +1079,7 @@
         document.getElementById('intake-age').classList.add('invalid');
         valid = false;
       } else { document.getElementById('intake-age').classList.remove('invalid'); }
-      if (phoneDigits.length < 7) {
+      if (!/^1?[2-9]\d{9}$/.test(phoneDigits) || /^1?(\d)\1{9}$/.test(phoneDigits)) { // completo y real: con este número se le da seguimiento
         document.getElementById('intake-phone').classList.add('invalid');
         valid = false;
       } else { document.getElementById('intake-phone').classList.remove('invalid'); }
@@ -1211,6 +1227,17 @@
     }
 
     // ============== Submit ==============
+    // Decisión del manager: si empieza o está aprobado, el servidor lo pone solo en la lista «Por empezar».
+    let decision = null;
+    function setDecision(d) {
+      decision = d;
+      document.querySelectorAll('#decision-group .pill-btn').forEach(b => b.classList.toggle('active', b.dataset.dec === d));
+      const box = document.getElementById('start-date-box');
+      box.style.display = d === 'empieza' ? 'block' : 'none';
+      if (d === 'empieza') document.getElementById('start-date').min = todayISO();
+    }
+    function resetDecision() { setDecision(null); document.getElementById('start-date').value = ''; }
+
     async function submitScorecard() {
       const notesEl = document.getElementById('interview-notes');
       const notes = (notesEl?.value || '').trim();
@@ -1223,6 +1250,10 @@
       }
       notesEl.style.borderColor = '';
       notesEl.style.boxShadow = '';
+
+      const startDate = decision === 'empieza' ? document.getElementById('start-date').value : '';
+      if (!decision) { document.getElementById('decision-group').scrollIntoView({ block: 'center' }); toast('Marca qué decidiste con esta persona'); return; }
+      if (decision === 'empieza' && !startDate) { document.getElementById('start-date').focus(); toast('Pon el día en que empieza'); return; }
 
       const btn = document.getElementById('submit-btn');
       btn.disabled = true; btn.textContent = 'Enviando…';
@@ -1237,7 +1268,11 @@
 
       // Phone is stored as a marked first line of notes (no schema change needed);
       // the dashboard parses this "☎ …" line into a clickable tel link.
-      const notesWithPhone = (interview.phone ? `☎ ${interview.phone}\n———\n` : '') + notes;
+      const lineaDecision = {
+        empieza: `📅 Empieza el ${startDate ? new Date(startDate + 'T12:00:00').toLocaleDateString('es-US', { weekday: 'long', day: 'numeric', month: 'long' }) : ''}\n`,
+        sin_fecha: '📅 Aprobado, falta la fecha de inicio\n', por_decidir: 'Por decidir\n', no: 'No se contrata\n'
+      }[decision];
+      const notesWithPhone = (interview.phone ? `☎ ${interview.phone}\n———\n` : '') + lineaDecision + notes;
 
       const payload = {
         candidate_name: interview.candidateName,
@@ -1250,6 +1285,8 @@
         total_score: total,
         benchmark_passed: verdict.passed === true,
         notes: notesWithPhone,
+        decision,
+        start_date: startDate || null,
         submitted_by: currentUser
       };
 
@@ -1269,7 +1306,9 @@
 
         // Discord: lo publica el servidor (función sales-report-discord, cada 2 min).
 
-        document.getElementById('sent-sub').innerHTML = verdict.passed
+        document.getElementById('sent-sub').innerHTML = (decision === 'empieza' || decision === 'sin_fecha')
+          ? `Score <b>${total}/50</b>. <b>${escapeHtml(interview.candidateName)}</b> ya quedó en la lista «Por empezar» de reclutamiento.`
+          : verdict.passed
           ? `Score <b>${total}/50</b> — aprobado. Si decides contratar a <b>${escapeHtml(interview.candidateName)}</b>, adelante: la decisión es tuya.`
           : verdict.passed === null
             ? `Score <b>${total}/50</b> — dudoso. Tú decides si lo contratas.`
@@ -1294,8 +1333,10 @@
       selectedLocation = null;
       document.getElementById('intake-name').value = '';
       document.getElementById('intake-age').value = '';
+      document.getElementById('intake-phone').value = ''; // antes se quedaba el teléfono de la persona anterior
       document.getElementById('intake-duration').value = '';
       const n = document.getElementById('interview-notes');
+      resetDecision();
       if (n) { n.value = ''; n.style.borderColor = ''; n.style.boxShadow = ''; }
       document.querySelectorAll('#intake-location .pill-btn').forEach(b => b.classList.remove('active'));
       // Keep interviewer dropdown with last selection (already loaded)
