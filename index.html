@@ -596,8 +596,8 @@
     .btn-primary { background: var(--ar); color: var(--primary); font-weight: 700; }
     .progress-fill { background: var(--ar); }
     @media (min-width: 721px) {
-      body { overflow-x: clip; }
-      .topbar::before { content: ''; position: absolute; z-index: -1; top: -40px; bottom: -3px; left: -100vw; right: -100vw; background: var(--primary); border-bottom: 3px solid var(--ar); }
+      html { overflow-x: hidden; }
+      .topbar::before { content: ''; position: absolute; z-index: -1; top: -40px; bottom: -3px; left: calc(50% - 50vw); right: calc(50% - 50vw); background: var(--primary); border-bottom: 3px solid var(--ar); }
     }
   </style>
 </head>
