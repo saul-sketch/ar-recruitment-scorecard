@@ -261,8 +261,9 @@
       font-family: inherit;
       transition: all 0.15s;
     }
-    #decision-group .pill-btn { border: 1.5px solid var(--gray-300); border-radius: 10px; background: white; padding: 10px 8px; min-height: 48px; color: var(--gray-700); }
-    #decision-group .pill-btn.active { background: var(--primary); border-color: var(--primary); color: white; box-shadow: none; }
+    .elige { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .elige .pill-btn { border: 1.5px solid var(--gray-300); border-radius: 10px; background: white; padding: 10px 8px; min-height: 48px; color: var(--gray-700); }
+    .elige .pill-btn.active { background: var(--primary); border-color: var(--primary); color: white; box-shadow: none; }
     .pill-btn.active {
       background: white;
       color: var(--primary);
@@ -731,16 +732,24 @@
       </div>
 
       <div class="breakdown-card">
-        <div class="breakdown-title">¿Qué decidiste? <span style="color:var(--accent); font-weight:700;">*</span></div>
-        <div id="decision-group" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-          <button type="button" class="pill-btn" data-dec="empieza" onclick="setDecision('empieza')">Empieza tal día</button>
-          <button type="button" class="pill-btn" data-dec="sin_fecha" onclick="setDecision('sin_fecha')">Aprobado, falta la fecha</button>
-          <button type="button" class="pill-btn" data-dec="por_decidir" onclick="setDecision('por_decidir')">Por decidir</button>
-          <button type="button" class="pill-btn" data-dec="no" onclick="setDecision('no')">No se contrata</button>
+        <div class="breakdown-title">¿Lo apruebas? <span style="color:var(--accent); font-weight:700;">*</span></div>
+        <div id="decision-group" class="elige" style="grid-template-columns:repeat(3,1fr);">
+          <button type="button" class="pill-btn" data-v="si" onclick="setAprueba('si')">Sí</button>
+          <button type="button" class="pill-btn" data-v="por_decidir" onclick="setAprueba('por_decidir')">Por decidir</button>
+          <button type="button" class="pill-btn" data-v="no" onclick="setAprueba('no')">No</button>
         </div>
-        <div id="start-date-box" style="display:none; margin-top:12px;">
-          <label class="field-label" for="start-date">Día en que empieza</label>
-          <input type="date" id="start-date" class="field-input" style="font-size:16px;">
+        <div id="dijo-box" style="display:none; margin-top:20px;">
+          <div class="breakdown-title"><span id="dijo-titulo">¿Dijo que va a empezar?</span> <span style="color:var(--accent); font-weight:700;">*</span></div>
+          <div id="dijo-group" class="elige">
+            <button type="button" class="pill-btn" data-v="si_fecha" onclick="setDijo('si_fecha')">Sí, y dio el día</button>
+            <button type="button" class="pill-btn" data-v="si_sin_fecha" onclick="setDijo('si_sin_fecha')">Sí, falta el día</button>
+            <button type="button" class="pill-btn" data-v="lo_piensa" onclick="setDijo('lo_piensa')">Lo está pensando</button>
+            <button type="button" class="pill-btn" data-v="no" onclick="setDijo('no')">No va a empezar</button>
+          </div>
+          <div id="start-date-box" style="display:none; margin-top:14px;">
+            <label class="field-label" for="start-date">¿Qué día empieza?</label>
+            <input type="date" id="start-date" class="field-input" style="font-size:16px;">
+          </div>
         </div>
       </div>
 
@@ -1227,16 +1236,20 @@
     }
 
     // ============== Submit ==============
-    // Decisión del manager: si empieza o está aprobado, el servidor lo pone solo en la lista «Por empezar».
-    let decision = null;
-    function setDecision(d) {
-      decision = d;
-      document.querySelectorAll('#decision-group .pill-btn').forEach(b => b.classList.toggle('active', b.dataset.dec === d));
-      const box = document.getElementById('start-date-box');
-      box.style.display = d === 'empieza' ? 'block' : 'none';
-      if (d === 'empieza') document.getElementById('start-date').min = todayISO();
+    // Dos preguntas: qué decide el manager y qué dijo la persona. El servidor pone sola a la persona en «Por empezar».
+    let aprueba = null, dijo = null;
+    const pintaElige = (id, v) => document.querySelectorAll('#' + id + ' .pill-btn').forEach(b => b.classList.toggle('active', b.dataset.v === v));
+    function setAprueba(v) {
+      aprueba = v; pintaElige('decision-group', v);
+      document.getElementById('dijo-box').style.display = v && v !== 'no' ? 'block' : 'none';
+      document.getElementById('dijo-titulo').textContent = v === 'por_decidir' ? 'Si lo aprobamos, ¿dijo que va a empezar?' : '¿Dijo que va a empezar?';
     }
-    function resetDecision() { setDecision(null); document.getElementById('start-date').value = ''; }
+    function setDijo(v) {
+      dijo = v; pintaElige('dijo-group', v);
+      document.getElementById('start-date-box').style.display = v === 'si_fecha' ? 'block' : 'none';
+      document.getElementById('start-date').min = todayISO();
+    }
+    function resetDecision() { setAprueba(null); setDijo(null); document.getElementById('start-date').value = ''; }
 
     async function submitScorecard() {
       const notesEl = document.getElementById('interview-notes');
@@ -1251,9 +1264,13 @@
       notesEl.style.borderColor = '';
       notesEl.style.boxShadow = '';
 
-      const startDate = decision === 'empieza' ? document.getElementById('start-date').value : '';
-      if (!decision) { document.getElementById('decision-group').scrollIntoView({ block: 'center' }); toast('Marca qué decidiste con esta persona'); return; }
-      if (decision === 'empieza' && !startDate) { document.getElementById('start-date').focus(); toast('Pon el día en que empieza'); return; }
+      const falta = (id, msg) => { document.getElementById(id).scrollIntoView({ block: 'center' }); toast(msg); };
+      if (!aprueba) return falta('decision-group', 'Marca si lo apruebas');
+      if (aprueba !== 'no' && !dijo) return falta('dijo-group', 'Marca si dijo que va a empezar');
+      const startDate = aprueba !== 'no' && dijo === 'si_fecha' ? document.getElementById('start-date').value : '';
+      if (aprueba !== 'no' && dijo === 'si_fecha' && !startDate) return falta('start-date-box', 'Pon el día en que empieza');
+      if (startDate && startDate < todayISO()) return falta('start-date-box', 'Ese día ya pasó');
+      const decision = aprueba === 'si' ? (startDate ? 'empieza' : 'sin_fecha') : aprueba;
 
       const btn = document.getElementById('submit-btn');
       btn.disabled = true; btn.textContent = 'Enviando…';
@@ -1268,10 +1285,9 @@
 
       // Phone is stored as a marked first line of notes (no schema change needed);
       // the dashboard parses this "☎ …" line into a clickable tel link.
-      const lineaDecision = {
-        empieza: `📅 Empieza el ${startDate ? new Date(startDate + 'T12:00:00').toLocaleDateString('es-US', { weekday: 'long', day: 'numeric', month: 'long' }) : ''}\n`,
-        sin_fecha: '📅 Aprobado, falta la fecha de inicio\n', por_decidir: 'Por decidir\n', no: 'No se contrata\n'
-      }[decision];
+      const diaLindo = startDate ? new Date(startDate + 'T12:00:00').toLocaleDateString('es-US', { weekday: 'long', day: 'numeric', month: 'long' }) : '';
+      const lineaDecision = '📅 ' + { si: 'Aprobado', por_decidir: 'Por decidir', no: 'No se contrata' }[aprueba]
+        + (aprueba === 'no' ? '' : ' · ' + { si_fecha: 'dijo que empieza el ' + diaLindo, si_sin_fecha: 'dijo que sí empieza, falta el día', lo_piensa: 'lo está pensando', no: 'dijo que no va a empezar' }[dijo]) + '\n';
       const notesWithPhone = (interview.phone ? `☎ ${interview.phone}\n———\n` : '') + lineaDecision + notes;
 
       const payload = {
@@ -1287,6 +1303,7 @@
         notes: notesWithPhone,
         decision,
         start_date: startDate || null,
+        candidato_dijo: aprueba === 'no' ? null : dijo,
         submitted_by: currentUser
       };
 
@@ -1306,13 +1323,9 @@
 
         // Discord: lo publica el servidor (función sales-report-discord, cada 2 min).
 
-        document.getElementById('sent-sub').innerHTML = (decision === 'empieza' || decision === 'sin_fecha')
-          ? `Score <b>${total}/50</b>. <b>${escapeHtml(interview.candidateName)}</b> ya quedó en la lista «Por empezar» de reclutamiento.`
-          : verdict.passed
-          ? `Score <b>${total}/50</b> — aprobado. Si decides contratar a <b>${escapeHtml(interview.candidateName)}</b>, adelante: la decisión es tuya.`
-          : verdict.passed === null
-            ? `Score <b>${total}/50</b> — dudoso. Tú decides si lo contratas.`
-            : `Score <b>${total}/50</b> — no pasa. Quedó guardado para registro.`;
+        document.getElementById('sent-sub').innerHTML = aprueba !== 'no'
+          ? `<b>${escapeHtml(interview.candidateName)}</b>, ${total} de 50. ${dijo === 'no' ? 'Quedó anotado que no va a empezar.' : 'Ya quedó en la lista «Por empezar» de reclutamiento.'}`
+          : `<b>${escapeHtml(interview.candidateName)}</b>, ${total} de 50. No se contrata, quedó guardado.`;
         showScreen('screen-sent');
       } catch (e) {
         const msg = e.name === 'AbortError'
